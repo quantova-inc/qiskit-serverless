@@ -80,7 +80,7 @@ class JobWrapper:
         size = self.file_size(temporal_log_path)
         if size < 0:
             return
-        if size > LIMIT:
+        if size >= LIMIT:
             try:
                 log_tail = self.tail(temporal_log_path, LIMIT)
                 # Write (upload to COS) the truncation header + the log tail
@@ -113,6 +113,8 @@ class JobWrapper:
         self.stop.set()
         if self.uploader_thread is not None:
             self.uploader_thread.join(timeout=5)
+            if self.uploader_thread.is_alive():
+                self.uploader_thread.join()
         self.upload_log(LOCAL_PUBLIC_LOG, COS_PUBLIC_PATH)
 
     def on_signal(self, sig, _frame):
@@ -130,9 +132,6 @@ class JobWrapper:
         return line
 
     def run(self):
-        signal.signal(signal.SIGTERM, self.on_signal)  # container shutdown / kill
-        signal.signal(signal.SIGINT, self.on_signal)   # Ctrl+C
-
         # daemon=True: thread will die with the current process
         self.uploader_thread = threading.Thread(target=self.run_uploader_thread, daemon=True)
         self.uploader_thread.start()
@@ -147,6 +146,8 @@ class JobWrapper:
             errors='replace',
             bufsize=1,
         )
+        signal.signal(signal.SIGTERM, self.on_signal)  # container shutdown / kill
+        signal.signal(signal.SIGINT, self.on_signal)   # Ctrl+C
         try:
             # Listen to changes in the local temporal log file
             with open(LOCAL_PUBLIC_LOG, 'a', buffering=1) as pub:
